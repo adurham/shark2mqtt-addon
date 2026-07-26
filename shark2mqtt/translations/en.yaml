@@ -47,3 +47,10 @@ configuration:
     description: >-
       Verbosity of add-on logs. Use DEBUG for troubleshooting, INFO for
       normal operation.
+  seed_tokens_b64:
+    name: Seed tokens (advanced, optional)
+    description: >-
+      Base64-encoded shark2mqtt_tokens.json from a pre-authenticated
+      session on another network. Only used on first boot (when no token
+      file exists yet) — useful if this host's network gets flagged by
+      Cloudflare's Turnstile bot detection during the login flow.

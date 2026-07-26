@@ -1,5 +1,5 @@
-name: Shark2MQTT (water-flow-level test)
-version: "1.0.7-waterflow1"
+name: Shark2MQTT (production - water-flow-level fork)
+version: "1.0.7-waterflow2"
 slug: shark2mqtt
 description: Bridge SharkNinja robot vacuums to Home Assistant via MQTT autodiscovery.
 url: https://github.com/400HPMustang/shark2mqtt-addon
@@ -27,6 +27,7 @@ options:
   poll_interval: 300
   poll_interval_active: 20
   log_level: INFO
+  seed_tokens_b64: ""
 schema:
   shark_username: email
   shark_password: password
@@ -41,3 +42,4 @@ schema:
   poll_interval: int(10,3600)
   poll_interval_active: int(5,300)
   log_level: list(DEBUG|INFO|WARNING|ERROR)
+  seed_tokens_b64: str?

@@ -146,6 +146,22 @@ chmod 1777 /tmp/.X11-unix
 # Make sure token persistence can write to /data.
 chmod u+rwX /data || true
 
+# One-time bootstrap: seed a pre-authenticated tokens file (base64-encoded
+# in seed_tokens_b64) so this instance can skip the headed-browser Auth0
+# login entirely. Useful when this host's network gets flagged by
+# Cloudflare Turnstile bot detection — auth on a different network with
+# `docker run ... --auth-once`, base64 the resulting
+# shark2mqtt_tokens.json, and paste it into this option once. Only
+# applied if no token file already exists, so it never clobbers a token
+# this instance has already refreshed on its own.
+SEED_TOKENS_B64="$(read_option seed_tokens_b64)"
+if [ -n "$SEED_TOKENS_B64" ] && [ "$SEED_TOKENS_B64" != "null" ] && [ ! -f "${TOKEN_DIR}/shark2mqtt_tokens.json" ]; then
+  log "Seeding pre-authenticated tokens from seed_tokens_b64 (first boot only)..."
+  echo "$SEED_TOKENS_B64" | base64 -d > "${TOKEN_DIR}/shark2mqtt_tokens.json" \
+    && log "Seeded ${TOKEN_DIR}/shark2mqtt_tokens.json" \
+    || warn "Failed to decode/write seed_tokens_b64 — falling back to browser login"
+fi
+
 log "Configuration loaded."
 log "MQTT broker: ${MQTT_HOST}:${MQTT_PORT}"
 if [ -n "${MQTT_USERNAME:-}" ]; then
