@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-CONFIG_PATH="/data/options.json"
+CONFIG_PATH="${CONFIG_PATH:-/data/options.json}"
 SUPERVISOR_MQTT_URL="http://supervisor/services/mqtt"
 
 log() {
@@ -35,6 +35,41 @@ json_value() {
   local json="$1"
   local filter="$2"
   echo "$json" | jq -r "$filter // empty"
+}
+
+# The Supervisor only answers /services/mqtt once the Mosquitto app is up. On a cold
+# boot this script can start first, and treating that as fatal is what killed this
+# app before: it exited, nothing restarted it, and the integration stayed dead until
+# somebody noticed. Wait for the broker instead of dying on the race, and if it never
+# appears, exit non-zero so the Supervisor's watchdog does its job.
+fetch_mqtt_service() {
+  local attempts="${MQTT_SERVICE_RETRIES:-60}"
+  local delay="${MQTT_SERVICE_RETRY_DELAY:-2}"
+  local attempt=1
+  local json=""
+
+  while [ "$attempt" -le "$attempts" ]; do
+    json="$(curl -fsS \
+      -H "Authorization: Bearer ${SUPERVISOR_TOKEN:-}" \
+      -H "Content-Type: application/json" \
+      "$SUPERVISOR_MQTT_URL" 2>/dev/null || true)"
+
+    if [ -n "$json" ] && [ -n "$(json_value "$json" '.data.host')$(json_value "$json" '.host')" ]; then
+      printf '%s' "$json"
+      return 0
+    fi
+
+    if [ "$attempt" -eq 1 ]; then
+      # stderr: this function's stdout is the captured JSON reply.
+      printf '[INFO] MQTT service not available yet; retrying every %ss (up to %s attempts)...\n' \
+        "$delay" "$attempts" >&2
+    fi
+
+    sleep "$delay"
+    attempt=$((attempt + 1))
+  done
+
+  return 1
 }
 
 log "Starting Shark2MQTT Home Assistant add-on wrapper..."
@@ -76,12 +111,7 @@ if [ "$USE_SUPERVISOR_MQTT_SERVICE" = "true" ]; then
   else
     log "Requesting MQTT service details from Home Assistant Supervisor..."
 
-    MQTT_SERVICE_JSON="$(curl -fsS \
-      -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" \
-      -H "Content-Type: application/json" \
-      "$SUPERVISOR_MQTT_URL" || true)"
-
-    if [ -n "$MQTT_SERVICE_JSON" ]; then
+    if MQTT_SERVICE_JSON="$(fetch_mqtt_service)"; then
       # Supervisor responses may either be raw service JSON or wrapped in
       # {"result":"ok","data":{...}} depending on API/client path.
       SERVICE_HOST="$(json_value "$MQTT_SERVICE_JSON" '.data.host // .host')"
@@ -107,13 +137,13 @@ if [ "$USE_SUPERVISOR_MQTT_SERVICE" = "true" ]; then
 
       log "MQTT service details loaded from Supervisor."
     else
-      warn "Could not read MQTT service details from Supervisor; falling back to manual MQTT settings."
+      warn "Could not read MQTT service details from Supervisor after waiting; falling back to manual MQTT settings."
     fi
   fi
 fi
 
 if [ -z "$MQTT_HOST" ] || [ "$MQTT_HOST" = "null" ]; then
-  fatal "mqtt_host is required unless use_supervisor_mqtt_service can load the Mosquitto service details."
+  fatal "No MQTT broker: the Supervisor never reported the Mosquitto service, and mqtt_host is empty. Exiting so the watchdog can retry."
 fi
 
 if [ -z "$MQTT_PORT" ] || [ "$MQTT_PORT" = "null" ]; then
